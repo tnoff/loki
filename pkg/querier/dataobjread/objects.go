@@ -16,6 +16,7 @@ import (
 	"github.com/grafana/loki/v3/pkg/dataobj/sections"
 	"github.com/grafana/loki/v3/pkg/dataobj/sections/logs"
 	"github.com/grafana/loki/v3/pkg/dataobj/sections/streams"
+	"github.com/grafana/loki/v3/pkg/util/rangeio"
 )
 
 // DefaultHeadPrefetchBytes is how many bytes an object open reads up front. The encoder packs
@@ -43,6 +44,9 @@ type ObjectOpener struct {
 	// metadataPrefetcher, when set, serves the metadata that the prefetch set reads.
 	metadataPrefetcher  metadata.Prefetcher
 	metadataPrefetchSet metadata.PrefetchSet
+
+	// rangesReader reads the ranges of every opened object. It is never nil.
+	rangesReader *rangeio.RangesReader
 }
 
 // ObjectOpenerOption customizes an [ObjectOpener].
@@ -59,6 +63,13 @@ func WithMetadataPrefetcher(prefetcher metadata.Prefetcher, prefetchSet metadata
 	return func(o *ObjectOpener) { o.metadataPrefetcher, o.metadataPrefetchSet = prefetcher, prefetchSet }
 }
 
+// WithRangesReader reads the ranges of every opened object with rangesReader. The objects share its
+// buffer pool. Without this option, the objects read with [rangeio.DefaultRangesReader]. rangesReader
+// must not be nil.
+func WithRangesReader(rangesReader *rangeio.RangesReader) ObjectOpenerOption {
+	return func(o *ObjectOpener) { o.rangesReader = rangesReader }
+}
+
 // NewObjectOpener returns an ObjectOpener for the objects that bucket holds. Each open reads
 // prefetchBytes from the head of the object up front. The opened object lists only the sections
 // of tenant.
@@ -67,6 +78,7 @@ func NewObjectOpener(bucket objstore.BucketReader, tenant string, prefetchBytes 
 		bucket:        bucket,
 		tenant:        tenant,
 		prefetchBytes: prefetchBytes,
+		rangesReader:  rangeio.DefaultRangesReader(),
 	}
 	for _, opt := range opts {
 		opt(o)
@@ -83,7 +95,7 @@ func (o *ObjectOpener) open(ctx context.Context, path string) (*openObject, erro
 	if o.metadataPrefetcher != nil {
 		openOpts = append(openOpts, dataobj.WithMetadataPrefetcher(o.metadataPrefetcher, o.metadataPrefetchSet))
 	}
-	opened, err := dataobj.FromBucket(ctx, o.bucket, path, o.prefetchBytes, openOpts...)
+	opened, err := dataobj.FromBucket(ctx, o.bucket, path, o.prefetchBytes, o.rangesReader, openOpts...)
 	if err != nil {
 		return nil, fmt.Errorf("opening data object %q: %w", path, err)
 	}
