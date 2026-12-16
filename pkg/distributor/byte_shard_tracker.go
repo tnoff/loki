@@ -6,9 +6,10 @@ import (
 )
 
 const (
-	// bytesPerShard is how many bytes of a stream a distributor sends to one
-	// shard before it rotates to the next. It is per distributor.
-	bytesPerShard = 200 * 1024 * 1024
+	// bytesPerShard is how many bytes of a stream all distributors together
+	// send to one shard before it rotates to the next. Each distributor uses
+	// its share: bytesPerShard divided by the number of healthy distributors.
+	bytesPerShard = 600 * 1024 * 1024
 
 	// byteShardWindow is how long a distributor accumulates bytes for a stream
 	// before it resets back to shard 0.
@@ -32,26 +33,38 @@ type byteShardStripe struct {
 
 // ByteShardTracker counts the bytes this distributor has received for each
 // stream during the current window and maps that count to a shard number: the
-// first bytesPerShard bytes are shard 0, the next bytesPerShard are shard 1,
-// and so on. All counts reset when the window ends.
+// first shardSize bytes are shard 0, the next shardSize are shard 1, and so
+// on. All counts reset when the window ends.
 //
-// The counts are local to the distributor. Each distributor sees only the share
-// of a stream's traffic that the load balancer sends it, so the shard numbers
-// are an approximation and different distributors rotate independently.
+// The counts are local to the distributor. Each distributor sees only its share
+// of a stream's traffic, so shardSize is bytesPerShard divided by the number of
+// healthy distributors. The shard numbers are an approximation and different
+// distributors rotate independently. If the number of healthy distributors
+// changes during a window, shardSize changes with it and a stream's shard can
+// jump or move back.
 type ByteShardTracker struct {
 	stripes []byteShardStripe
 	window  time.Duration
-	size    uint64
+	size    func() uint64
 	now     func() time.Time
 }
 
 // NewByteShardTracker creates a tracker that moves a stream to the next shard
-// every bytesPerShard bytes and resets every byteShardWindow.
-func NewByteShardTracker() *ByteShardTracker {
-	return newByteShardTracker(bytesPerShard, byteShardWindow, time.Now)
+// every bytesPerShard/healthyDistributors bytes and resets every
+// byteShardWindow. healthyDistributors returns the number of healthy
+// distributors in the ring. If it is nil or returns less than 1, one
+// distributor is assumed.
+func NewByteShardTracker(healthyDistributors func() int) *ByteShardTracker {
+	return newByteShardTracker(func() uint64 {
+		n := 1
+		if healthyDistributors != nil {
+			n = max(1, healthyDistributors())
+		}
+		return max(1, bytesPerShard/uint64(n))
+	}, byteShardWindow, time.Now)
 }
 
-func newByteShardTracker(size uint64, window time.Duration, now func() time.Time) *ByteShardTracker {
+func newByteShardTracker(size func() uint64, window time.Duration, now func() time.Time) *ByteShardTracker {
 	t := &ByteShardTracker{
 		stripes: make([]byteShardStripe, byteShardStripes),
 		window:  window,
@@ -85,10 +98,11 @@ func (t *ByteShardTracker) Record(tenant string, streamHash uint64, n int) int {
 		s.epoch = epoch
 	}
 
+	size := t.size()
 	k := byteShardKey{tenant: tenant, hash: streamHash}
 	before := s.bytes[k]
 	if n > 0 {
 		s.bytes[k] = before + uint64(n)
 	}
-	return int(before / t.size)
+	return int(before / size)
 }

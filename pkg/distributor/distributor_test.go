@@ -1981,7 +1981,7 @@ func TestStreamShard(t *testing.T) {
 				validator:        validator,
 				m:                newMetrics(prometheus.NewPedanticRegistry()),
 				shardTracker:     NewShardTracker(),
-				byteShardTracker: NewByteShardTracker(),
+				byteShardTracker: NewByteShardTracker(nil),
 			}
 
 			derivedStreams := d.shardStream(d.logger, *logproto.FromStream(baseStream), mustParseLabels(baseStream.Labels), tc.streamSize, "fake", "", d.validator.ShardStreams("fake"))
@@ -2031,7 +2031,7 @@ func TestStreamShardAcrossCalls(t *testing.T) {
 			validator:        validator,
 			m:                newMetrics(prometheus.NewPedanticRegistry()),
 			shardTracker:     NewShardTracker(),
-			byteShardTracker: NewByteShardTracker(),
+			byteShardTracker: NewByteShardTracker(nil),
 		}
 
 		derivedStreams := d.shardStream(d.logger, *logproto.FromStream(baseStream), mustParseLabels(baseStream.Labels), streamRate, "fake", "", d.validator.ShardStreams("fake"))
@@ -2095,7 +2095,7 @@ func BenchmarkShardStream(b *testing.B) {
 			validator:        validator,
 			m:                newMetrics(prometheus.NewPedanticRegistry()),
 			shardTracker:     NewShardTracker(),
-			byteShardTracker: NewByteShardTracker(),
+			byteShardTracker: NewByteShardTracker(nil),
 			// streamSize is always zero, so number of shards will be dictated just by the rate returned from store.
 			rateStore: &fakeRateStore{rate: int64(desiredRate*shards - 1)},
 		}

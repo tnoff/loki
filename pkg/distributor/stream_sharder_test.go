@@ -43,7 +43,7 @@ func newTestShardingDistributor(t testing.TB, rateStore RateStore, shardCfg shar
 		validator:        validator,
 		rateStore:        rateStore,
 		shardTracker:     NewShardTracker(),
-		byteShardTracker: NewByteShardTracker(),
+		byteShardTracker: NewByteShardTracker(nil),
 		logger:           log.NewNopLogger(),
 		m:                newMetrics(prometheus.NewPedanticRegistry()),
 		ingesterCfg:      ingester.Config{MaxChunkAge: 2 * time.Hour},
