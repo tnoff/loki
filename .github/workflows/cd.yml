@@ -1,13 +1,16 @@
 name: CD
 
-# Runs on every push to main. A fork, so no release: the image is one moving `latest` tag. What runs depends on what
-# the push changed: the image only when an image input did, the TechDocs only when the docs did, and the GitLab
-# mirror on every push.
+# Runs on every push to main, or by hand. A fork, so no release: the image is `latest` plus an immutable short-sha
+# tag, which is what docker-apps pins (its image policy rejects `latest`). What runs depends on what the push
+# changed: the image only when an image input did, the TechDocs only when the docs did, and the GitLab mirror on
+# every push. A manual run has no previous head, so it does everything: the way to rebuild the image without a
+# code change.
 
 on:
   push:
     branches:
       - main
+  workflow_dispatch:
 
 concurrency:
   group: cd
@@ -64,9 +67,9 @@ jobs:
           app_private_key: ${{ secrets.CI_APP_PRIVATE_KEY }}
           source_sha: ${{ github.sha }}
 
-  # Builds the fork's image and pushes it to a PRIVATE OCIR repository as one moving `latest` tag (single_tag): the
-  # test instance pins it through docker-apps' images/kustomization.yaml. arm64 only, the cluster is OKE Ampere A1,
-  # and the default runner is arm64 so it is a native build.
+  # Builds the fork's image and pushes it to a PRIVATE OCIR repository under `latest` and the short commit sha: the
+  # test instance pins the sha through docker-apps' images/kustomization.yaml. arm64 only, the cluster is OKE
+  # Ampere A1, and the default runner is arm64 so it is a native build.
   #
   # The registry, namespace and repo name are Actions variables, not secrets: GitHub blanks a job output that
   # contains secret material, which would empty docker-push's `image` output.
@@ -88,7 +91,6 @@ jobs:
       repo_name: ${{ vars.OCI_REPO_NAME }}
       dockerfile: cmd/loki/Dockerfile
       platform: linux/arm64
-      single_tag: true
     secrets:
       oidc_exchange_client_secret: ${{ secrets.OIDC_EXCHANGE_CLIENT_SECRET }}
       oci_tenancy_ocid: ${{ secrets.OCI_TENANCY_OCID }}
