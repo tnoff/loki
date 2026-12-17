@@ -1,0 +1,9 @@
+site_name: 'loki-oci'
+site_description: 'Fork of grafana/loki with a resource-principal OCI Object Storage backend'
+
+# Not at the repo root: upstream's own mkdocs.yml is there, for Loki's Hugo docs.
+nav:
+  - Home: index.md
+
+plugins:
+  - techdocs-core
