@@ -16,8 +16,19 @@ permissions:
 
 jobs:
 
-  # Allow-list of paths. MUST stay a job-level `if:` below, never a workflow-level `paths:` filter: a required
-  # check that never reports blocks the PR forever, where a skipped job scores as success.
+  # Decides which checks a PR needs, from the files it changes.
+  #
+  #   tests      anything that is not known prose. A deny-list on purpose: this tree is upstream's plus ours, and
+  #              taking an upstream release can add files anywhere, so only files known to be prose let a PR skip
+  #              the Go build. Prose: root *.md, docs/*.md, fork-techdocs/*.md, catalog-info.yaml, renovate.json,
+  #              CODEOWNERS and the upstream-watch marker (.fork-base).
+  #   workflows  .github/
+  #
+  # The secret scan is not gated: a committed token is exactly what a docs-only PR can carry.
+  #
+  # MUST stay a job-level `if:` below, never a workflow-level `paths:` filter: a required check that never reports
+  # blocks the PR forever, where a skipped job scores as success. An empty diff runs everything, and a git error
+  # fails this job (set -e), which fails `CI result`: the PR is blocked rather than quietly skipped.
   changes:
     name: Detect what changed
     runs-on: ubuntu-26.04
@@ -41,16 +52,26 @@ jobs:
           echo "changed files:"
           printf '%s\n' "${FILES}" | sed -n 's/^/  /p'
 
-          flag() {
-            local name="$1" pattern="$2" value=false
-            if [ -z "${FILES}" ] || printf '%s\n' "${FILES}" | grep -qE "${pattern}"; then
-              value=true
+          tests=false
+          workflows=false
+          if [ -z "${FILES}" ]; then
+            tests=true
+            workflows=true
+          else
+            if printf '%s\n' "${FILES}" \
+                | grep -vqE '^([^/]+\.md|docs/.*\.md|fork-techdocs/.*\.md|catalog-info\.yaml|renovate\.json|\.fork-base|\.github/CODEOWNERS)$'; then
+              tests=true
             fi
-            echo "${name}: ${value}"
-            echo "${name}=${value}" >> "$GITHUB_OUTPUT"
-          }
-          flag tests '(\.go$|^go\.(mod|sum)$|^vendor/|^Makefile$|^cmd/loki/Dockerfile$|^\.github/)'
-          flag workflows '^\.github/'
+            if printf '%s\n' "${FILES}" | grep -qE '^\.github/'; then
+              workflows=true
+            fi
+          fi
+          echo "tests: ${tests}"
+          echo "workflows: ${workflows}"
+          {
+            echo "tests=${tests}"
+            echo "workflows=${workflows}"
+          } >> "$GITHUB_OUTPUT"
 
   checks:
     name: Secrets and workflow contracts
