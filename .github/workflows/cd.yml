@@ -67,8 +67,8 @@ jobs:
           app_private_key: ${{ secrets.CI_APP_PRIVATE_KEY }}
           source_sha: ${{ github.sha }}
 
-  # Builds the fork's image and pushes it to a PRIVATE OCIR repository under `latest` and the short commit sha: the
-  # test instance pins the sha through docker-apps' images/kustomization.yaml. arm64 only, the cluster is OKE
+  # Builds the fork's image and pushes it to the public OCIR repository under `latest` and the short commit sha: docker-apps
+  # pins the sha in images/kustomization.yaml (trigger-bump opens that PR). arm64 only, the cluster is OKE
   # Ampere A1, and the default runner is arm64 so it is a native build.
   #
   # The registry, namespace and repo name are Actions variables, not secrets: GitHub blanks a job output that
@@ -94,6 +94,21 @@ jobs:
     secrets:
       oidc_exchange_client_secret: ${{ secrets.OIDC_EXCHANGE_CLIENT_SECRET }}
       oci_tenancy_ocid: ${{ secrets.OCI_TENANCY_OCID }}
+
+  # Asks docker-apps to open the PR that pins the image just pushed (images/kustomization.yaml, `iad.ocir.io/tnoff/loki-oci`).
+  # Skipped when no image was built. Never fails the run (fail_on_error defaults false): the image is already pushed,
+  # and the pin can still be bumped by hand. The `source` is a contract with the map in docker-apps' cd.yml.
+  trigger-bump:
+    name: Trigger docker-apps bump
+    needs: push-image
+    uses: tnoff/github-workflows/.github/workflows/trigger-bump-dispatch.yml@7e08d473b47ec1055b5cbfd39d841acd8112ec1c  # trigger-bump-dispatch-v1.0.2
+    with:
+      bump_source: loki-oci
+      image: ${{ needs.push-image.outputs.image }}
+      image_tag: ${{ needs.push-image.outputs.secondary_tag }}
+    secrets:
+      app_client_id: ${{ secrets.CI_APP_CLIENT_ID }}
+      app_private_key: ${{ secrets.CI_APP_PRIVATE_KEY }}
 
   # Publishes with a short-lived OCI token from this job's GitHub OIDC identity, no stored key
   # (oci/techdocs-publishers.tf in tnoff/terraform; needs the immutable OIDC subject on this repo).
